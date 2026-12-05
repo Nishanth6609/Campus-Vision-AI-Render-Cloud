@@ -342,7 +342,7 @@ document.querySelector('#clipForm').addEventListener('submit', async event => {
     const response = await apiFetch(`${base}/api/analyze`, { method: 'POST', body });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.detail || `Inference API returned ${response.status}.`);
-    document.querySelector('#clipSummary').textContent = `${data.filename} · ${data.unique_clip_tracks} vehicle track${data.unique_clip_tracks === 1 ? '' : 's'} · ${data.frames_processed} frames · ${data.model} + ${data.tracker}`;
+    document.querySelector('#clipSummary').textContent = `${data.filename} · ${data.unique_clip_tracks} vehicle track${data.unique_clip_tracks === 1 ? '' : 's'} · ${data.frames_processed} output frames / ${data.inference_frames ?? data.frames_processed} AI inference frames · ${data.model} + ${data.tracker}`;
     const annotatedResponse = await apiFetch(new URL(data.annotated_video_url, base).toString());
     if (!annotatedResponse.ok) throw new Error(`Could not load the annotated clip (HTTP ${annotatedResponse.status}).`);
     if (annotatedVideoObjectUrl) URL.revokeObjectURL(annotatedVideoObjectUrl);
