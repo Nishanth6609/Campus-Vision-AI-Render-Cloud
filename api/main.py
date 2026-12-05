@@ -35,6 +35,8 @@ load_dotenv(APP_DIR.parent / ".env")
 MODEL_NAME = os.getenv("YOLO_MODEL", "yolo11n-seg.pt")
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_MB", "200")) * 1024 * 1024
 MAX_FRAMES = int(os.getenv("MAX_VIDEO_FRAMES", "5400"))
+# Analyze alternate source frames by default to reduce clip latency while retaining the original output FPS.
+ANALYSIS_FRAME_STRIDE = max(1, min(4, int(os.getenv("ANALYSIS_FRAME_STRIDE", "2"))))
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
 VEHICLE_CLASSES = {2, 3, 5, 7}  # COCO: car, motorcycle, bus, truck
 DATABASE_PATH = Path(os.getenv("VEHICLETRACE_DB", str(APP_DIR / "vehicletrace.db")))
@@ -462,6 +464,10 @@ def analyze_video(
         track_records: dict[int, dict[str, Any]] = {}
         processed_frames = 0
 
+        processed_frames = 0
+        inference_frames = 0
+        last_detections: list[tuple[int, int, int, int, str, tuple[int, int, int]]] = []
+
         while True:
             ok, frame = capture.read()
             if not ok:
@@ -477,65 +483,82 @@ def analyze_video(
                 if not writer.isOpened():
                     raise HTTPException(status_code=500, detail="OpenCV could not create the annotated MP4 output.")
 
-            with inference_lock:
-                result = tracker_model.track(
-                    frame,
-                    persist=True,
-                    tracker="bytetrack.yaml",
-                    classes=sorted(VEHICLE_CLASSES),
-                    verbose=False,
-                )[0]
-            boxes = result.boxes
-            if boxes is not None and len(boxes):
-                coords = boxes.xyxy.cpu().tolist()
-                confidences = boxes.conf.cpu().tolist()
-                class_ids = boxes.cls.int().cpu().tolist()
-                ids = boxes.id.int().cpu().tolist() if boxes.id is not None else [None] * len(coords)
-                for det_index, (track_id, xyxy, confidence, class_id) in enumerate(zip(ids, coords, confidences, class_ids)):
-                    x1, y1, x2, y2 = [int(value) for value in xyxy]
-                    x1, y1 = max(0, x1), max(0, y1)
-                    x2, y2 = min(frame.shape[1], x2), min(frame.shape[0], y2)
-                    label = str(tracker_model.names.get(class_id, f"vehicle {class_id}"))
-                    color = (58, 173, 112)
-                    if track_id is not None:
-                        relative_seconds = max(0.0, (processed_frames - 1) / fps)
-                        record = track_records.setdefault(
-                            int(track_id),
-                            {
-                                "vehicle_type": label,
-                                "colour": "unknown",
-                                "first_seconds": relative_seconds,
-                                "last_seconds": relative_seconds,
-                                "frames_seen": 0,
-                                "confidence_sum": 0.0,
-                                "best_area": 0,
-                                "best_crop": None,
-                                "secondary_colour": "unknown",
-                                "colour_confidence": 0.0,
-                                "colour_detail": "",
-                                "appearance_feature": None,
-                                "colour_votes": {},
-                            },
-                        )
-                        record["last_seconds"] = relative_seconds
-                        record["frames_seen"] += 1
-                        record["confidence_sum"] += float(confidence)
-                        vehicle_crop = frame[y1:y2, x1:x2]
-                        body_mask = segmentation_mask(result, det_index, frame.shape[:2], (x1, y1, x2, y2))
-                        area = max(0, x2 - x1) * max(0, y2 - y1)
-                        if area >= 900:
-                            update_track_colour(record, vehicle_crop, body_mask)
-                        if area > record["best_area"]:
-                            encoded_crop = encode_crop(vehicle_crop)
-                            if encoded_crop:
-                                record["best_area"] = area
-                                record["best_crop"] = encoded_crop
-                                feature = appearance_descriptor(vehicle_crop)
-                                record["appearance_feature"] = feature.tobytes() if feature is not None else None
-                    id_text = f" #{int(track_id)}" if track_id is not None else ""
-                    display = f"{label}{id_text} {float(confidence):.2f}"
-                    cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
-                    cv2.putText(frame, display, (x1, max(18, y1 - 7)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
+            # ByteTrack sees a sampled frame stream (default 1-in-2); the annotated
+            # output still contains every original frame at the source frame rate.
+            if (processed_frames - 1) % ANALYSIS_FRAME_STRIDE == 0:
+                inference_frames += 1
+                with inference_lock:
+                    result = tracker_model.track(
+                        frame,
+                        persist=True,
+                        tracker="bytetrack.yaml",
+                        classes=sorted(VEHICLE_CLASSES),
+                        imgsz=640,
+                        max_det=80,
+                        verbose=False,
+                    )[0]
+                current_detections: list[tuple[int, int, int, int, str, tuple[int, int, int]]] = []
+                boxes = result.boxes
+                if boxes is not None and len(boxes):
+                    coords = boxes.xyxy.cpu().tolist()
+                    confidences = boxes.conf.cpu().tolist()
+                    class_ids = boxes.cls.int().cpu().tolist()
+                    ids = boxes.id.int().cpu().tolist() if boxes.id is not None else [None] * len(coords)
+                    for det_index, (track_id, xyxy, confidence, class_id) in enumerate(zip(ids, coords, confidences, class_ids)):
+                        x1, y1, x2, y2 = [int(value) for value in xyxy]
+                        x1, y1 = max(0, x1), max(0, y1)
+                        x2, y2 = min(frame.shape[1], x2), min(frame.shape[0], y2)
+                        label = str(tracker_model.names.get(class_id, f"vehicle {class_id}"))
+                        color = (58, 173, 112)
+                        if track_id is not None:
+                            track_id = int(track_id)
+                            relative_seconds = max(0.0, (processed_frames - 1) / fps)
+                            record = track_records.setdefault(
+                                track_id,
+                                {
+                                    "vehicle_type": label,
+                                    "colour": "unknown",
+                                    "first_seconds": relative_seconds,
+                                    "last_seconds": relative_seconds,
+                                    "frames_seen": 0,
+                                    "confidence_sum": 0.0,
+                                    "best_area": 0,
+                                    "best_crop": None,
+                                    "secondary_colour": "unknown",
+                                    "colour_confidence": 0.0,
+                                    "colour_detail": "",
+                                    "appearance_feature": None,
+                                    "colour_votes": {},
+                                },
+                            )
+                            record["last_seconds"] = relative_seconds
+                            record["frames_seen"] += 1
+                            record["confidence_sum"] += float(confidence)
+                            vehicle_crop = frame[y1:y2, x1:x2]
+                            area = max(0, x2 - x1) * max(0, y2 - y1)
+                            # Colour consensus needs multiple samples, not a costly mask on every frame.
+                            if area >= 900 and record["frames_seen"] % 3 == 1:
+                                body_mask = segmentation_mask(result, det_index, frame.shape[:2], (x1, y1, x2, y2))
+                                update_track_colour(record, vehicle_crop, body_mask)
+                            if area > record["best_area"]:
+                                encoded_crop = encode_crop(vehicle_crop)
+                                if encoded_crop:
+                                    previous_best = record["best_area"]
+                                    record["best_area"] = area
+                                    record["best_crop"] = encoded_crop
+                                    if record["appearance_feature"] is None or area >= max(1, previous_best) * 1.25:
+                                        feature = appearance_descriptor(vehicle_crop)
+                                        record["appearance_feature"] = feature.tobytes() if feature is not None else None
+                        id_text = f" #{int(track_id)}" if track_id is not None else ""
+                        display = f"{label}{id_text} {float(confidence):.2f}"
+                        current_detections.append((x1, y1, x2, y2, display, color))
+                last_detections = current_detections
+
+            # Reuse the latest boxes on intervening frames to keep the output video
+            # continuous without running another expensive neural inference pass.
+            for x1, y1, x2, y2, display, color in last_detections:
+                cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+                cv2.putText(frame, display, (x1, max(18, y1 - 7)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2)
             writer.write(frame)
 
         if processed_frames == 0 or writer is None:
@@ -599,6 +622,8 @@ def analyze_video(
             "class_filter": ["car", "motorcycle", "bus", "truck"],
             "video_fps": round(fps, 2),
             "frames_processed": processed_frames,
+            "inference_frames": inference_frames,
+            "analysis_frame_stride": ANALYSIS_FRAME_STRIDE,
             "unique_clip_tracks": len(tracks),
             "annotated_video_url": f"/api/jobs/{job_id}/video",
             "tracks": tracks,
