@@ -1,0 +1,4 @@
+# Optional trained OSNet vehicle appearance embedding support.
+# Install PyTorch/torchvision builds appropriate for your CPU/CUDA platform first:
+# https://pytorch.org/get-started/locally/
+torchreid>=0.2.5

@@ -1,0 +1,16 @@
+# Optional Ultralytics BoT-SORT configuration for within-stream appearance-aware tracking.
+# The current app intentionally uses ByteTrack for fast CPU inference. The separate
+# /api/reid/matches endpoint performs experimental cross-camera candidate retrieval
+# with handcrafted HSV + HOG descriptors. This file is not currently selected by main.py.
+tracker_type: botsort
+track_high_thresh: 0.25
+track_low_thresh: 0.1
+new_track_thresh: 0.25
+track_buffer: 30
+match_thresh: 0.8
+fuse_score: true
+gmc_method: sparseOptFlow
+proximity_thresh: 0.5
+appearance_thresh: 0.8
+with_reid: true
+model: auto
