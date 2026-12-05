@@ -24,7 +24,7 @@ let annotatedVideoObjectUrl = null;
 
 const savedApiUrl = localStorage.getItem('vehicleTraceApiUrl');
 if (savedApiUrl) apiUrlInput.value = savedApiUrl;
-else apiUrlInput.value = window.location.origin;
+else if (location.hostname.endsWith('.onrender.com')) apiUrlInput.value = location.origin;
 
 function getApiBase() {
   const value = apiUrlInput.value.trim();
@@ -68,7 +68,7 @@ async function checkApi() {
       && ['car', 'motorcycle', 'bus', 'truck'].every(type => health.vehicle_classes.includes(type));
     if (!isVehicleTraceApi) throw new Error('wrong API service');
     const modelState = health.model_loaded ? 'YOLO model loaded.' : 'YOLO weights load on first analysis.';
-    setApiStatus(true, 'VehicleTrace API connected', `${health.model || 'YOLO'} · ByteTrack · live tracking, video analysis, colour profiling, cross-camera candidate search, and vehicle search ready · ${modelState}`);
+    setApiStatus(true, 'VehicleTrace API connected', `${health.model || 'YOLO'} · ByteTrack · live tracking, video analysis, and vehicle search ready · ${modelState}`);
     return true;
   } catch (error) {
     const localApi = ['localhost', '127.0.0.1', '::1'].includes(new URL(base).hostname);
@@ -88,42 +88,7 @@ async function checkApi() {
   }
 }
 
-const aiProvider = document.querySelector('#aiProvider');
-const aiMessage = document.querySelector('#aiMessage');
-const aiSendBtn = document.querySelector('#aiSendBtn');
-const aiProviderStatus = document.querySelector('#aiProviderStatus');
-const aiAnswer = document.querySelector('#aiAnswer');
-
-async function loadAiStatus() {
-  try {
-    const base = getApiBase();
-    const response = await apiFetch(`${base}/api/ai/status`);
-    if (!response.ok) return;
-    const data = await response.json();
-    aiProviderStatus.textContent = `Ollama: ${data.ollama.model} at ${data.ollama.url}. Gemini: ${data.gemini.api_key_set ? 'API key configured' : 'API key missing'}. Re-ID: ${data.reid.engine} (${data.reid.trained ? 'trained model ready' : 'fallback active'}).`;
-    if (data.default_provider && ['ollama','gemini'].includes(data.default_provider)) aiProvider.value = data.default_provider;
-  } catch (_) { /* API connection status is shown above. */ }
-}
-
-aiSendBtn.addEventListener('click', async () => {
-  const message = aiMessage.value.trim();
-  if (!message) { aiProviderStatus.textContent = 'Enter a question first.'; return; }
-  aiSendBtn.disabled = true;
-  aiProviderStatus.textContent = `Contacting ${aiProvider.value}…`;
-  try {
-    const base = getApiBase();
-    if (!await checkApi()) throw new Error('Connect the VehicleTrace API first.');
-    const response = await apiFetch(`${base}/api/ai/chat`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({provider:aiProvider.value,message})});
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || `AI request failed (${response.status}).`);
-    aiAnswer.textContent = data.answer || 'The provider returned an empty response.';
-    aiProviderStatus.textContent = `Answered by ${data.provider} · ${data.model}`;
-  } catch (error) { aiProviderStatus.textContent = error.message; }
-  finally { aiSendBtn.disabled = false; }
-});
-aiMessage.addEventListener('keydown', event => { if (event.key === 'Enter') aiSendBtn.click(); });
-
-checkApiButton.addEventListener('click', () => { void checkApi(); void loadAiStatus(); });
+checkApiButton.addEventListener('click', () => { void checkApi(); });
 
 function setStatus(element, message, state = '') {
   element.textContent = message;
@@ -178,7 +143,7 @@ function renderTrackCards(container, tracks, emptyMessage = 'No vehicle tracks w
     vehicle.className = 'vehicle-label';
     vehicle.textContent = `${track.colour || 'Unknown colour'} ${track.vehicle_type || 'vehicle'}`;
     const details = document.createElement('dl');
-    [[ 'Camera', track.camera_id || '—' ], [ 'First seen', track.first_seen || secondsLabel(track.first_seconds) ], [ 'Last seen', track.last_seen || secondsLabel(track.last_seconds) ], [ 'Frames', String(track.frames_seen ?? '—') ], [ 'Paint confidence', track.colour_confidence == null ? '—' : `${Math.round(Number(track.colour_confidence) * 100)}%` ], [ 'Secondary colour', track.secondary_colour || '—' ]].forEach(([label, value]) => {
+    [[ 'Camera', track.camera_id || '—' ], [ 'First seen', track.first_seen || secondsLabel(track.first_seconds) ], [ 'Last seen', track.last_seen || secondsLabel(track.last_seconds) ], [ 'Frames', String(track.frames_seen ?? '—') ]].forEach(([label, value]) => {
       const row = document.createElement('div');
       const term = document.createElement('dt');
       term.textContent = label;
@@ -423,71 +388,6 @@ document.querySelector('#searchForm').addEventListener('submit', async event => 
   }
 });
 
-
-const reidButton = document.querySelector('#reidSearchBtn');
-const reidStatus = document.querySelector('#reidStatus');
-const reidResults = document.querySelector('#reidResults');
-
-function renderReidCandidates(matches) {
-  reidResults.replaceChildren();
-  if (!matches?.length) {
-    const empty = document.createElement('p');
-    empty.className = 'empty-state';
-    empty.textContent = 'No candidates at this threshold. Analyze clips from two different camera labels, then try a lower threshold.';
-    reidResults.append(empty);
-    return;
-  }
-  matches.forEach(match => {
-    const card = document.createElement('article');
-    card.className = 'track-card';
-    const images = document.createElement('div');
-    images.className = 'track-crop';
-    images.style.display = 'flex';
-    images.style.gap = '4px';
-    [match.evidence_a, match.evidence_b].forEach((src, index) => {
-      if (!src) return;
-      const img = document.createElement('img');
-      img.src = src;
-      img.alt = `Candidate crop ${index + 1}`;
-      img.style.width = '50%';
-      img.style.objectFit = 'cover';
-      images.append(img);
-    });
-    const content = document.createElement('div');
-    content.className = 'track-content';
-    const title = document.createElement('b');
-    title.textContent = `${match.vehicle_type} · ${match.colour_a} / ${match.colour_b}`;
-    const score = document.createElement('p');
-    score.textContent = `Appearance similarity: ${Math.round(match.similarity * 100)}%`;
-    const cameras = document.createElement('p');
-    cameras.textContent = `${match.camera_a} #${match.track_a} ↔ ${match.camera_b} #${match.track_b}`;
-    const warning = document.createElement('small');
-    warning.textContent = 'Unverified candidate — human review required';
-    content.append(title, score, cameras, warning);
-    card.append(images, content);
-    reidResults.append(card);
-  });
-}
-
-reidButton.addEventListener('click', async () => {
-  reidButton.disabled = true;
-  try {
-    const base = getApiBase();
-    if (!await checkApi()) throw new Error('Connect a reachable VehicleTrace API first.');
-    const threshold = document.querySelector('#reidThreshold').value;
-    setStatus(reidStatus, 'Comparing stored vehicle appearance descriptors across cameras…', 'loading');
-    const response = await apiFetch(`${base}/api/reid/matches?min_score=${encodeURIComponent(threshold)}&limit=50`);
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || `Re-ID search returned ${response.status}.`);
-    renderReidCandidates(data.matches || []);
-    setStatus(reidStatus, `${data.count} candidate pair(s). Method: ${data.method}. These are not confirmed identities.`, data.count ? 'success' : '');
-  } catch (error) {
-    setStatus(reidStatus, `Could not compare cameras: ${error.message}`, 'warning');
-  } finally {
-    reidButton.disabled = false;
-  }
-});
-
 apiUrlInput.addEventListener('change', async () => {
   if (liveActive || liveSessionId) await stopLive({ message: 'API address changed. Start live tracking again to use the new address.' });
   await checkApi();
@@ -496,7 +396,6 @@ apiUrlInput.addEventListener('change', async () => {
 apiKeyInput.addEventListener('change', () => { void checkApi(); });
 
 checkApi();
-loadAiStatus();
 setInterval(() => {
   if (document.visibilityState === 'visible') void checkApi();
 }, 15000);

@@ -10,6 +10,8 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.11
+      - key: CORS_ORIGINS
+        value: https://nishanth6609.github.io
       - key: AI_PROVIDER
         value: gemini
       - key: GEMINI_MODEL

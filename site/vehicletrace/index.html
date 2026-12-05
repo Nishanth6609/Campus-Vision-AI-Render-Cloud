@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0c1729" />
   <title>VehicleTrace AI · Vehicle sightings</title>
-  <link rel="stylesheet" href="styles.css?v=vehicletrace-dual-ai-seg-osnet-20261205" />
+  <link rel="stylesheet" href="styles.css?v=vehicletrace-always-check-20261201" />
 </head>
 <body>
   <header class="topbar">
@@ -24,8 +24,8 @@
     </section>
 
     <section class="connection-row" aria-live="polite">
-      <div><span id="apiLed" class="led"></span><div><b id="apiState">Inference API not connected</b><small id="apiHint">Cloud API runs on this website origin. No localhost address is needed.</small></div></div>
-      <label class="api-url">API address<input id="apiUrl" type="url" value="" placeholder="Same website origin (automatic)" autocomplete="url"><small class="api-help">Cloud deployment: API and dashboard share this HTTPS address.</small></label>
+      <div><span id="apiLed" class="led"></span><div><b id="apiState">Inference API not connected</b><small id="apiHint">For this device, enter the public HTTPS address of the hosted Python API.</small></div></div>
+      <label class="api-url">API address<input id="apiUrl" type="url" value="http://127.0.0.1:8010" placeholder="https://your-api.example.com" autocomplete="url"><small class="api-help">Local API: http://127.0.0.1:8010. For another device, use a public HTTPS API address.</small></label>
       <label class="api-url">API key <span class="optional">only if configured on the API</span><input id="apiKey" type="password" placeholder="Paste the API_ACCESS_TOKEN" autocomplete="current-password"><small class="api-help">Kept for this browser tab. Use the same key on each device.</small></label>
       <button id="checkApiBtn" class="button button-dark" type="button">Check API</button>
     </section>
@@ -83,38 +83,15 @@
       <div id="searchResults" class="track-grid search-results"></div>
     </section>
 
-    <section class="panel search-panel" aria-labelledby="reidTitle">
-      <div class="panel-head"><div><p class="panel-kicker">CROSS-CAMERA APPEARANCE SEARCH</p><h2 id="reidTitle">Possible vehicle re-identification</h2></div><span class="pill">EXPERIMENTAL</span></div>
-      <p class="panel-copy">Compare vehicle appearance descriptors across separately analyzed camera clips. Candidates combine body-colour profile and visual shape/texture features. A similarity score is not proof that two sightings are the same vehicle.</p>
-      <div class="search-form reid-controls">
-        <label>Minimum similarity<select id="reidThreshold"><option value="0.58">58% · broader candidate search</option><option value="0.65" selected>65% · balanced</option><option value="0.72">72% · stricter</option><option value="0.80">80% · very strict</option></select></label>
-        <button id="reidSearchBtn" class="button button-blue" type="button">Find cross-camera candidates</button>
-      </div>
-      <div id="reidStatus" class="status-line" role="status">Analyze clips from at least two differently named cameras before searching for candidates.</div>
-      <div id="reidResults" class="track-grid search-results"></div>
-    </section>
-
-    <section class="panel search-panel" aria-labelledby="assistantTitle">
-      <div class="panel-head"><div><p class="panel-kicker">LOCAL + CLOUD AI</p><h2 id="assistantTitle">Campus Vision AI assistant</h2></div><span class="pill">OLLAMA · GEMINI</span></div>
-      <p class="panel-copy">Choose local Ollama for offline assistance or Google AI Studio Gemini for cloud assistance. Vehicle detection and Re-ID run in the Python API independently of the chat provider.</p>
-      <div class="search-form" style="align-items:end">
-        <label>AI provider<select id="aiProvider"><option value="ollama">Ollama · offline/local</option><option value="gemini">Google AI Studio · Gemini</option></select></label>
-        <label style="grid-column:span 2">Ask about your vehicle sightings or system setup<input id="aiMessage" type="text" maxlength="12000" placeholder="Explain how to review cross-camera candidate matches…" /></label>
-        <button id="aiSendBtn" class="button button-blue" type="button">Ask AI</button>
-      </div>
-      <div id="aiProviderStatus" class="status-line" role="status">Connect the API and configure Ollama or GEMINI_API_KEY in the API environment.</div>
-      <pre id="aiAnswer" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7fb;border-radius:12px;padding:16px;min-height:52px;color:#17243a;font:inherit">AI responses will appear here.</pre>
-    </section>
-
     <section class="method-grid">
       <article class="method-card"><span>01</span><b>OpenCV</b><p>Reads stored clips or the live browser camera frames.</p></article>
       <article class="method-card"><span>02</span><b>YOLO</b><p>Detects cars, motorcycles, buses, and trucks in each frame.</p></article>
       <article class="method-card"><span>03</span><b>ByteTrack</b><p>Assigns temporary IDs within one clip or live session.</p></article>
-      <article class="method-card"><span>04</span><b>Vehicle appearance</b><p>Uses trained OSNet embeddings when a vehicle-fine-tuned checkpoint is configured; otherwise a labelled HSV/HOG fallback.</p></article>
+      <article class="method-card"><span>04</span><b>Evidence index</b><p>Saves time, camera, class, colour estimate, and vehicle crop.</p></article>
     </section>
 
-    <footer class="disclosure"><b>PoC limits:</b> paint colour is an estimate affected by lighting, glare, reflections, shadows, camera white balance and crop quality. Cross-camera results are appearance-based candidates using OSNet embeddings when available (otherwise a labelled handcrafted fallback), not verified identities. Viewpoint changes, occlusion and similar-looking vehicles can cause false matches. Track IDs remain local to each clip/session. Human review is required. The Netlify site serves this interface; Python inference runs separately on the API host.</footer>
+    <footer class="disclosure"><b>PoC limits:</b> colour is approximate; detection can miss or misclassify vehicles. License plates are not read. IDs reset between clips and live sessions. Cross-camera re-identification and natural-language search are future work. The Netlify site serves this interface; Python inference runs separately on the API host.</footer>
   </main>
-  <script src="app.js?v=vehicletrace-dual-ai-seg-osnet-20261205" defer></script>
+  <script src="app.js?v=vehicletrace-always-check-20261201" defer></script>
 </body>
 </html>

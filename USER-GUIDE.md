@@ -18,7 +18,7 @@ Install Python packages first with `python -m pip install -r requirements.txt`. 
 3. Vehicle boxes appear over the preview. Track cards list the temporary ID, class, colour estimate, first and last seen time, frame count, and evidence crop.
 4. Choose **Stop** to turn off the camera and close the tracking session.
 
-The page sends resized camera frames to the API only while the live session is running. The API keeps one live session at a time. On a Netlify-hosted page, set the API address to a separately hosted HTTPS API; Netlify serves only the static web interface. A phone's `127.0.0.1` is the phone itself, not the computer running the API.
+The page sends resized camera frames to the API only while the live session is running. The API keeps one live session at a time. On the GitHub Pages or Netlify-hosted page, set the API address to a separately hosted HTTPS API; these services host only the static web interface. A phone's `127.0.0.1` is the phone itself, not the computer running the API.
 
 ## Stored clip
 
