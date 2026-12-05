@@ -15,7 +15,7 @@ import urllib.request
 import urllib.error
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -25,8 +25,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from ultralytics import YOLO
 from api.vehicle_intelligence import colour_profile, appearance_descriptor, cosine_similarity, segmentation_mask, reid_engine_status
+
+if TYPE_CHECKING:
+    from ultralytics import YOLO
 
 APP_DIR = Path(__file__).resolve().parent
 load_dotenv(APP_DIR.parent / ".env")
@@ -55,7 +57,7 @@ app.add_middleware(
 async def optional_api_key(request, call_next):
     """Require a shared bearer key when API_ACCESS_TOKEN is configured."""
     expected = os.getenv("API_ACCESS_TOKEN", "").strip()
-    if expected and request.method != "OPTIONS":
+    if expected and request.method != "OPTIONS" and request.url.path != "/api/health":
         supplied = request.headers.get("authorization", "")
         if not hmac.compare_digest(supplied, f"Bearer {expected}"):
             return JSONResponse({"detail": "A valid API key is required."}, status_code=401)
@@ -65,6 +67,12 @@ model: YOLO | None = None
 live_sessions: dict[str, dict[str, Any]] = {}
 live_sessions_lock = threading.Lock()
 inference_lock = threading.Lock()
+
+
+def load_yolo_model() -> YOLO:
+    from ultralytics import YOLO
+
+    return YOLO(MODEL_NAME)
 
 
 def db_connect() -> sqlite3.Connection:
@@ -121,7 +129,7 @@ initialize_database()
 def get_model() -> YOLO:
     global model
     if model is None:
-        model = YOLO(MODEL_NAME)
+        model = load_yolo_model()
     return model
 
 
@@ -232,7 +240,7 @@ def create_live_session(camera_id: str = Form("Browser camera")) -> dict[str, An
             raise HTTPException(status_code=409, detail="A live camera session is already running on this API. Stop it before starting another.")
         session_id = str(uuid.uuid4())
         try:
-            session_model = YOLO(MODEL_NAME)
+            session_model = load_yolo_model()
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"Could not load the YOLO model: {exc}") from exc
         started_at = datetime.now().astimezone()
