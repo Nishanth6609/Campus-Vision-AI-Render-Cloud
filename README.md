@@ -7,6 +7,8 @@ This bundle joins the Campus Vision graphics dashboard and VehicleTrace AI in on
 - Open `site/index.html` and choose Campus Operations or VehicleTrace AI.
 - Both workspaces include an “All workspaces” link back to the chooser.
 - Publish only the `site/` folder as a static site on Netlify.
+- GitHub Pages deploys the `site/` folder on every push to `main`. The Campus Operations dashboard is available at `https://nishanth6609.github.io/Campus-Vision-AI-Render-Cloud/campus/`.
+- The Campus Operations dashboard uses simulated data until connected to a compatible backend.
 
 ## VehicleTrace live inference
 
