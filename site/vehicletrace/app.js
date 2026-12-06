@@ -23,8 +23,17 @@ let liveTimer = null;
 let annotatedVideoObjectUrl = null;
 
 const savedApiUrl = localStorage.getItem('vehicleTraceApiUrl');
-if (savedApiUrl) apiUrlInput.value = savedApiUrl;
-else if (location.hostname.endsWith('.onrender.com') || location.hostname.endsWith('.pages.dev') || location.hostname.endsWith('.workers.dev')) apiUrlInput.value = location.origin;
+const isCloudflareHosted = location.hostname.endsWith('.pages.dev') || location.hostname.endsWith('.workers.dev');
+if (isCloudflareHosted) {
+  // Cloudflare Pages Function proxies /api/* to the Python inference service.
+  // Force same-origin so stale localhost/Render values cannot bypass the gateway.
+  apiUrlInput.value = location.origin;
+  localStorage.setItem('vehicleTraceApiUrl', location.origin);
+} else if (savedApiUrl) {
+  apiUrlInput.value = savedApiUrl;
+} else if (location.hostname.endsWith('.onrender.com')) {
+  apiUrlInput.value = location.origin;
+}
 
 function getApiBase() {
   const value = apiUrlInput.value.trim();
