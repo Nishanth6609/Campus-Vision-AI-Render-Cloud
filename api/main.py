@@ -185,11 +185,23 @@ def update_track_colour(record: dict[str, Any], crop: Any, mask: Any = None) -> 
     winning = votes[winner]
     total_weight = sum(item["weight"] for item in votes.values())
     consensus = winning["weight"] / max(1e-6, total_weight)
+    usable_votes = sum(item["count"] for item in votes.values())
     mean_frame_confidence = winning["confidence_sum"] / max(1, winning["count"])
+    # Do not publish a paint label from one lucky or misleading frame. Require
+    # repeated usable observations and a clear temporal majority.
+    if usable_votes < 3 or consensus < 0.60:
+        record["colour"] = "unknown"
+        record["secondary_colour"] = "unknown"
+        record["colour_confidence"] = 0.0
+        record["colour_detail"] = (
+            f"Awaiting reliable colour consensus: {usable_votes} usable samples; "
+            f"leading colour share {consensus:.0%}"
+        )
+        return
     # Penalise disagreement between sampled frames so a few misleading views do
     # not produce an apparently certain result for the whole track.
     record["colour"] = winner
-    record["colour_confidence"] = round(mean_frame_confidence * (0.65 + 0.35 * consensus), 3)
+    record["colour_confidence"] = round(mean_frame_confidence * consensus, 3)
     record["colour_detail"] = (
         f"Aggregated {sum(v['count'] for v in votes.values())} usable frame crops; "
         f"{winner} won {consensus:.0%} of weighted frame votes"
