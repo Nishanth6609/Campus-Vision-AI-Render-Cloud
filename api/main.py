@@ -74,6 +74,17 @@ inference_lock = threading.Lock()
 def load_yolo_model() -> YOLO:
     from ultralytics import YOLO
 
+    # Keep CPU thread pools bounded on small cloud instances. This avoids
+    # excessive worker-thread memory while preserving the same YOLO weights.
+    try:
+        import torch
+        torch.set_num_threads(max(1, int(os.getenv("TORCH_NUM_THREADS", "1"))))
+        try:
+            torch.set_num_interop_threads(1)
+        except RuntimeError:
+            pass  # PyTorch inter-op threads were already initialized.
+    except Exception:
+        pass
     return YOLO(MODEL_NAME)
 
 
@@ -254,7 +265,13 @@ def create_live_session(camera_id: str = Form("Browser camera")) -> dict[str, An
             raise HTTPException(status_code=409, detail="A live camera session is already running on this API. Stop it before starting another.")
         session_id = str(uuid.uuid4())
         try:
-            session_model = load_yolo_model()
+            # Reuse the process-wide model instead of loading a second YOLO
+            # copy for live camera mode. This is important on Render Free's
+            # 512 MiB memory limit and keeps the same segmentation weights.
+            with inference_lock:
+                session_model = get_model()
+                if session_model.predictor is not None:
+                    session_model.predictor.trackers = None
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"Could not load the YOLO model: {exc}") from exc
         started_at = datetime.now().astimezone()
