@@ -405,6 +405,7 @@ apiUrlInput.addEventListener('change', async () => {
 apiKeyInput.addEventListener('change', () => { void checkApi(); });
 
 checkApi();
+void refreshAiConfig();
 setInterval(() => {
   if (document.visibilityState === 'visible') void checkApi();
 }, 15000);
@@ -412,3 +413,59 @@ window.addEventListener('online', () => { void checkApi(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') void checkApi();
 });
+
+
+async function refreshAiConfig() {
+  const configLine = document.querySelector('#aiConfigStatus');
+  const providerSelect = document.querySelector('#aiProvider');
+  if (!configLine || !providerSelect) return;
+  try {
+    const base = getApiBase();
+    const response = await apiFetch(`${base}/api/ai/status`);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || `AI status returned ${response.status}`);
+    const ollamaReady = Boolean(data.ollama?.configured);
+    const geminiReady = Boolean(data.gemini?.configured);
+    configLine.textContent = `Ollama Cloud: ${ollamaReady ? 'configured (' + (data.ollama.model || 'model') + ')' : 'API key required in Render'} · Gemini: ${geminiReady ? 'configured' : 'not configured'}`;
+    configLine.className = `status-line ${ollamaReady || geminiReady ? 'success' : 'warning'}`;
+  } catch (error) {
+    configLine.textContent = `AI configuration unavailable: ${error.message}`;
+    configLine.className = 'status-line warning';
+  }
+}
+
+const aiForm = document.querySelector('#aiForm');
+if (aiForm) {
+  aiForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = document.querySelector('#aiSendBtn');
+    const status = document.querySelector('#aiStatus');
+    const answer = document.querySelector('#aiAnswer');
+    const provider = document.querySelector('#aiProvider').value;
+    const message = document.querySelector('#aiMessage').value.trim();
+    if (!message) return;
+    button.disabled = true;
+    answer.hidden = true;
+    setStatus(status, `Sending request to ${provider === 'ollama' ? 'Ollama Cloud' : 'Gemini'}…`, 'loading');
+    try {
+      const base = getApiBase();
+      const response = await apiFetch(`${base}/api/ai/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, message })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || `AI request failed (HTTP ${response.status}).`);
+      answer.textContent = data.answer || 'The AI provider returned an empty response.';
+      answer.hidden = false;
+      setStatus(status, `Response from ${data.provider} · ${data.model}`, 'success');
+    } catch (error) {
+      setStatus(status, `AI request failed: ${error.message}`, 'warning');
+    } finally {
+      button.disabled = false;
+      void refreshAiConfig();
+    }
+  });
+}
+
+void refreshAiConfig();
