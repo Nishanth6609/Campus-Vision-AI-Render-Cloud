@@ -28,6 +28,8 @@ export async function onRequest({ request, env }) {
   headers.delete("host");
   headers.set("X-Forwarded-Host", incoming.host);
   headers.set("X-Forwarded-Proto", "https");
+  // Keep the Render API credential server-side in Cloudflare Pages secrets.
+  if (env.API_ACCESS_TOKEN) headers.set("Authorization", `Bearer ${env.API_ACCESS_TOKEN}`);
 
   try {
     const upstreamRequest = new Request(upstream.toString(), {
