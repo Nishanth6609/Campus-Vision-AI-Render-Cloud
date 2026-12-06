@@ -24,7 +24,7 @@ let annotatedVideoObjectUrl = null;
 
 const savedApiUrl = localStorage.getItem('vehicleTraceApiUrl');
 if (savedApiUrl) apiUrlInput.value = savedApiUrl;
-else if (location.hostname.endsWith('.onrender.com')) apiUrlInput.value = location.origin;
+else if (location.hostname.endsWith('.onrender.com') || location.hostname.endsWith('.pages.dev') || location.hostname.endsWith('.workers.dev')) apiUrlInput.value = location.origin;
 
 function getApiBase() {
   const value = apiUrlInput.value.trim();
