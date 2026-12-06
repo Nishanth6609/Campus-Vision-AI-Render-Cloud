@@ -29,12 +29,19 @@ def colour_profile(crop: np.ndarray, mask: np.ndarray | None = None) -> dict:
         "colour_confidence": 0.0,
         "colour_detail": "Insufficient usable vehicle-body pixels",
     }
-    if crop is None or crop.size == 0 or crop.shape[0] < 12 or crop.shape[1] < 12:
-        return unknown
+    if crop is None or crop.size == 0 or crop.shape[0] < 24 or crop.shape[1] < 24:
+        return {**unknown, "colour_detail": "Vehicle crop is too small for reliable paint estimation"}
 
     roi, roi_mask = _body_roi(crop, mask)
     if roi.size == 0:
         return unknown
+
+    # Reject heavily blurred crops: motion blur and distant vehicles can create
+    # misleading mixed HSV votes even when a detector returns a valid box.
+    gray_roi = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    sharpness = float(cv2.Laplacian(gray_roi, cv2.CV_64F).var())
+    if sharpness < 10.0:
+        return {**unknown, "colour_detail": f"Vehicle crop too blurred for paint estimate (sharpness {sharpness:.1f})"}
 
     has_mask = roi_mask is not None
     if has_mask:
@@ -53,8 +60,8 @@ def colour_profile(crop: np.ndarray, mask: np.ndarray | None = None) -> dict:
     if has_mask:
         valid &= roi_mask > 0
     pixel_count = int(valid.sum())
-    if pixel_count < 35:
-        return unknown
+    if pixel_count < (80 if has_mask else 120):
+        return {**unknown, "colour_detail": f"Insufficient usable body pixels ({pixel_count})"}
 
     chromatic = valid & (saturation >= 42)
     chromatic_count = int(chromatic.sum())
@@ -74,10 +81,10 @@ def colour_profile(crop: np.ndarray, mask: np.ndarray | None = None) -> dict:
         else:
             name = "silver / gray"
         consistency = max(0.0, 1.0 - min(1.0, spread / 105.0))
-        sample_quality = min(1.0, pixel_count / 450.0)
-        confidence = 0.54 + 0.22 * consistency + 0.10 * sample_quality
+        sample_quality = min(1.0, pixel_count / 700.0)
+        confidence = 0.50 + 0.24 * consistency + 0.10 * sample_quality
         if not has_mask:
-            confidence = min(confidence, 0.70)
+            confidence = min(confidence, 0.60)
         return {
             "colour": name,
             "secondary_colour": "unknown",
@@ -131,12 +138,12 @@ def colour_profile(crop: np.ndarray, mask: np.ndarray | None = None) -> dict:
     if secondary_share < 0.20 or secondary_share < primary_share * 0.35:
         secondary = "unknown"
 
-    sample_quality = min(1.0, chromatic_count / 300.0)
-    confidence = 0.42 + 0.34 * primary_share + 0.16 * max(0.0, margin) + 0.08 * sample_quality
+    sample_quality = min(1.0, chromatic_count / 500.0)
+    confidence = 0.38 + 0.34 * primary_share + 0.16 * max(0.0, margin) + 0.08 * sample_quality
     if margin < 0.08:
         confidence = min(confidence, 0.62)
     if not has_mask:
-        confidence = min(confidence, 0.68)
+        confidence = min(confidence, 0.58)
     confidence = float(np.clip(confidence, 0.42, 0.88))
 
     return {
