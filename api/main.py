@@ -5,6 +5,15 @@ from __future__ import annotations
 import base64
 import hmac
 import os
+
+# Keep native numerical libraries from creating large CPU thread pools on
+# memory-constrained cloud instances. Set these before importing NumPy/OpenCV
+# or PyTorch/Ultralytics.
+for _thread_env in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ.setdefault(_thread_env, "1")
+os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+os.environ.setdefault("MALLOC_ARENA_MAX", "2")
+
 import sqlite3
 import threading
 import tempfile
@@ -18,6 +27,7 @@ from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
 import cv2
+cv2.setNumThreads(1)
 import numpy as np
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
@@ -66,25 +76,23 @@ async def optional_api_key(request, call_next):
     return await call_next(request)
 
 model: YOLO | None = None
+model_lock = threading.Lock()
 live_sessions: dict[str, dict[str, Any]] = {}
 live_sessions_lock = threading.Lock()
 inference_lock = threading.Lock()
 
 
 def load_yolo_model() -> YOLO:
-    from ultralytics import YOLO
-
-    # Keep CPU thread pools bounded on small cloud instances. This avoids
-    # excessive worker-thread memory while preserving the same YOLO weights.
+    # Configure PyTorch before importing Ultralytics so its CPU runtime starts
+    # with bounded thread pools. Model weights and inference settings are unchanged.
+    import torch
+    torch.set_num_threads(max(1, int(os.getenv("TORCH_NUM_THREADS", "1"))))
     try:
-        import torch
-        torch.set_num_threads(max(1, int(os.getenv("TORCH_NUM_THREADS", "1"))))
-        try:
-            torch.set_num_interop_threads(1)
-        except RuntimeError:
-            pass  # PyTorch inter-op threads were already initialized.
-    except Exception:
-        pass
+        torch.set_num_interop_threads(1)
+    except RuntimeError:
+        pass  # PyTorch inter-op threads were already initialized.
+
+    from ultralytics import YOLO
     return YOLO(MODEL_NAME)
 
 
@@ -141,8 +149,12 @@ initialize_database()
 
 def get_model() -> YOLO:
     global model
+    # A first-request race can otherwise construct multiple PyTorch/YOLO
+    # instances at once and exceed the Free instance's memory limit.
     if model is None:
-        model = load_yolo_model()
+        with model_lock:
+            if model is None:
+                model = load_yolo_model()
     return model
 
 
