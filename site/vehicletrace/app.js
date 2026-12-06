@@ -137,13 +137,13 @@ function renderTrackCards(container, tracks, emptyMessage = 'No vehicle tracks w
     id.textContent = `Track #${track.track_id}`;
     const confidence = document.createElement('span');
     confidence.className = 'confidence';
-    confidence.textContent = `${Math.round((Number(track.average_confidence) || 0) * 100)}%`;
+    confidence.textContent = `Detection ${Math.round((Number(track.average_confidence) || 0) * 100)}%`;
     top.append(id, confidence);
     const vehicle = document.createElement('p');
     vehicle.className = 'vehicle-label';
     vehicle.textContent = `${track.colour || 'Unknown colour'} ${track.vehicle_type || 'vehicle'}`;
     const details = document.createElement('dl');
-    [[ 'Camera', track.camera_id || '—' ], [ 'First seen', track.first_seen || secondsLabel(track.first_seconds) ], [ 'Last seen', track.last_seen || secondsLabel(track.last_seconds) ], [ 'Frames', String(track.frames_seen ?? '—') ]].forEach(([label, value]) => {
+    [[ 'Camera', track.camera_id || '—' ], [ 'Colour confidence', Number.isFinite(Number(track.colour_confidence)) ? `${Math.round(Number(track.colour_confidence) * 100)}%` : '—' ], [ 'Secondary colour', track.secondary_colour || 'unknown' ], [ 'First seen', track.first_seen || secondsLabel(track.first_seconds) ], [ 'Last seen', track.last_seen || secondsLabel(track.last_seconds) ], [ 'Frames', String(track.frames_seen ?? '—') ]].forEach(([label, value]) => {
       const row = document.createElement('div');
       const term = document.createElement('dt');
       term.textContent = label;
