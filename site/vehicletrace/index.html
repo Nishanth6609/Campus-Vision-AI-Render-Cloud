@@ -24,7 +24,7 @@
     </section>
 
     <section class="connection-row" aria-live="polite">
-      <div><span id="apiLed" class="led"></span><div><b id="apiState">Inference API not connected</b><small id="apiHint">For this device, enter the public HTTPS address of the hosted Python API.</small></div></div>
+      <div><span id="apiLed" class="led"></span><div><b id="apiState">Inference API not connected</b><small id="apiHint">Cloudflare securely routes this same-origin API address to the hosted Python inference service.</small></div></div>
       <label class="api-url">API address<input id="apiUrl" type="url" value="http://127.0.0.1:8010" placeholder="https://your-api.example.com" autocomplete="url"><small class="api-help">Local API: http://127.0.0.1:8010. For another device, use a public HTTPS API address.</small></label>
       <label class="api-url">API key <span class="optional">only if configured on the API</span><input id="apiKey" type="password" placeholder="Paste the API_ACCESS_TOKEN" autocomplete="current-password"><small class="api-help">Kept for this browser tab. Use the same key on each device.</small></label>
       <button id="checkApiBtn" class="button button-dark" type="button">Check API</button>
@@ -90,7 +90,7 @@
       <article class="method-card"><span>04</span><b>Evidence index</b><p>Saves time, camera, class, colour estimate, and vehicle crop.</p></article>
     </section>
 
-    <footer class="disclosure"><b>PoC limits:</b> colour is approximate; detection can miss or misclassify vehicles. License plates are not read. IDs reset between clips and live sessions. Cross-camera re-identification and natural-language search are future work. The Netlify site serves this interface; Python inference runs separately on the API host.</footer>
+    <footer class="disclosure"><b>PoC limits:</b> colour is approximate; detection can miss or misclassify vehicles. License plates are not read. IDs reset between clips and live sessions. Cross-camera re-identification and natural-language search are future work. Cloudflare serves this interface and securely routes API requests to the separate Python inference service.</footer>
   </main>
   <script src="app.js?v=vehicletrace-speed-20261205" defer></script>
 </body>
