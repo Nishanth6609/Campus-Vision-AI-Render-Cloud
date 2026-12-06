@@ -172,13 +172,25 @@ def update_track_colour(record: dict[str, Any], crop: Any, mask: Any = None) -> 
     vote["confidence_sum"] += confidence
     winner = max(votes.items(), key=lambda item: item[1]["weight"])[0]
     winning = votes[winner]
+    total_weight = sum(item["weight"] for item in votes.values())
+    consensus = winning["weight"] / max(1e-6, total_weight)
+    mean_frame_confidence = winning["confidence_sum"] / max(1, winning["count"])
+    # Penalise disagreement between sampled frames so a few misleading views do
+    # not produce an apparently certain result for the whole track.
     record["colour"] = winner
-    record["colour_confidence"] = round(winning["confidence_sum"] / max(1, winning["count"]), 3)
-    record["colour_detail"] = f"Aggregated {sum(v['count'] for v in votes.values())} usable frame crops; winning paint label: {winner}"
+    record["colour_confidence"] = round(mean_frame_confidence * (0.65 + 0.35 * consensus), 3)
+    record["colour_detail"] = (
+        f"Aggregated {sum(v['count'] for v in votes.values())} usable frame crops; "
+        f"{winner} won {consensus:.0%} of weighted frame votes"
+    )
     # Keep a secondary label only when it has meaningful independent support.
     alternatives = [(name, data) for name, data in votes.items() if name != winner]
     alternatives.sort(key=lambda item: item[1]["weight"], reverse=True)
-    record["secondary_colour"] = alternatives[0][0] if alternatives and alternatives[0][1]["weight"] >= winning["weight"] * 0.30 else "unknown"
+    record["secondary_colour"] = (
+        alternatives[0][0]
+        if alternatives and alternatives[0][1]["weight"] >= winning["weight"] * 0.30
+        else "unknown"
+    )
 
 
 def encode_crop(crop: Any) -> bytes | None:
