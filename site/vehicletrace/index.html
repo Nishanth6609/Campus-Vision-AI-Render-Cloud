@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0c1729" />
   <title>VehicleTrace AI · Vehicle sightings</title>
-  <link rel="stylesheet" href="styles.css?v=vehicletrace-speed-20261205" />
+  <link rel="stylesheet" href="styles.css?v=ollama-cloud-20261206" />
 </head>
 <body>
   <header class="topbar">
@@ -83,6 +83,27 @@
       <div id="searchResults" class="track-grid search-results"></div>
     </section>
 
+
+    <section class="panel ai-panel" aria-labelledby="aiTitle">
+      <div class="panel-head"><div><p class="panel-kicker">CLOUD AI · NATURAL-LANGUAGE ASSISTANT</p><h2 id="aiTitle">Ask Campus Vision AI</h2></div><span class="pill">OLLAMA CLOUD + GEMINI</span></div>
+      <p class="panel-copy">Ask questions about vehicle sightings, colour estimates, tracking results, Re-ID candidates, and how to use the workspace. AI explanations do not replace the underlying detection evidence.</p>
+      <form id="aiForm" class="clip-form">
+        <label>AI provider
+          <select id="aiProvider">
+            <option value="ollama">Ollama Cloud</option>
+            <option value="gemini">Gemini</option>
+          </select>
+        </label>
+        <label>Ask a question
+          <textarea id="aiMessage" rows="3" maxlength="12000" placeholder="Example: Explain the difference between a vehicle track and a cross-camera Re-ID candidate." required style="width:100%;min-height:110px;resize:vertical;padding:12px;border:1px solid #cbd5e1;border-radius:10px;font:inherit"></textarea>
+        </label>
+        <button id="aiSendBtn" class="button button-blue" type="submit">Ask AI</button>
+      </form>
+      <div id="aiConfigStatus" class="status-line" role="status">Checking cloud AI configuration…</div>
+      <div id="aiStatus" class="status-line" role="status"></div>
+      <article id="aiAnswer" class="result-summary" hidden style="white-space:pre-wrap;line-height:1.6"></article>
+    </section>
+
     <section class="method-grid">
       <article class="method-card"><span>01</span><b>OpenCV</b><p>Reads stored clips or the live browser camera frames.</p></article>
       <article class="method-card"><span>02</span><b>YOLO</b><p>Detects cars, motorcycles, buses, and trucks in each frame.</p></article>
@@ -92,7 +113,7 @@
 
     <footer class="disclosure"><b>PoC limits:</b> colour is approximate; detection can miss or misclassify vehicles. License plates are not read. IDs reset between clips and live sessions. Cross-camera re-identification and natural-language search are future work. Cloudflare serves this interface and securely routes API requests to the separate Python inference service.</footer>
   </main>
-  <script src="app.js?v=vehicletrace-speed-20261205" defer></script>
+  <script src="app.js?v=ollama-cloud-20261206" defer></script>
 </body>
 </html>
 
