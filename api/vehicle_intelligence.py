@@ -12,21 +12,22 @@ import numpy as np
 
 
 def _body_roi(crop: np.ndarray, mask: np.ndarray | None = None):
+    """Prefer the central visible body panels; avoid much of the roof, glass and tyres."""
     h, w = crop.shape[:2]
     x1, x2 = int(w * .10), max(int(w * .90), 1)
-    y1, y2 = int(h * .12), max(int(h * .86), 1)
+    y1, y2 = int(h * .20), max(int(h * .82), 1)
     roi = crop[y1:y2, x1:x2]
     roi_mask = mask[y1:y2, x1:x2] if mask is not None and mask.shape[:2] == crop.shape[:2] else None
     return roi, roi_mask
 
 
 def colour_profile(crop: np.ndarray, mask: np.ndarray | None = None) -> dict:
-    """Estimate broad vehicle paint colour while suppressing background and lighting noise."""
+    """Estimate broad paint colour from the central, segmented vehicle body."""
     unknown = {
         "colour": "unknown",
         "secondary_colour": "unknown",
         "colour_confidence": 0.0,
-        "colour_detail": "Insufficient segmented vehicle pixels",
+        "colour_detail": "Insufficient usable vehicle-body pixels",
     }
     if crop is None or crop.size == 0 or crop.shape[0] < 12 or crop.shape[1] < 12:
         return unknown
@@ -35,9 +36,8 @@ def colour_profile(crop: np.ndarray, mask: np.ndarray | None = None) -> dict:
     if roi.size == 0:
         return unknown
 
-    # Erode the instance mask slightly so pixels around the vehicle silhouette
-    # (often road, grass, or neighbouring vehicles) do not dominate the paint estimate.
-    if roi_mask is not None:
+    has_mask = roi_mask is not None
+    if has_mask:
         binary = (roi_mask > 0).astype(np.uint8)
         eroded = cv2.erode(binary, np.ones((3, 3), np.uint8), iterations=1)
         if int(eroded.sum()) >= 35:
@@ -47,48 +47,52 @@ def colour_profile(crop: np.ndarray, mask: np.ndarray | None = None) -> dict:
     lab = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB)
     hue, saturation, value = cv2.split(hsv)
 
-    # Ignore near-black sensor noise and clipped highlights; use only pixels
-    # inside the instance mask when segmentation is available.
-    valid = (value >= 20) & (value <= 250)
-    if roi_mask is not None:
+    # Discard deep shadows and clipped highlights. The instance mask, when present,
+    # prevents road/grass pixels outside the detected vehicle from entering the vote.
+    valid = (value >= 24) & (value <= 245)
+    if has_mask:
         valid &= roi_mask > 0
     pixel_count = int(valid.sum())
     if pixel_count < 35:
         return unknown
 
-    chromatic = valid & (saturation >= 45)
+    chromatic = valid & (saturation >= 42)
     chromatic_count = int(chromatic.sum())
     chromatic_ratio = chromatic_count / max(1, pixel_count)
     median_value = float(np.median(value[valid]))
     median_lightness = float(np.median(lab[:, :, 0][valid]))
 
-    # Neutral paint classes are separated by robust medians, not single bright
-    # or dark pixels. Metallic silver and grey remain one deliberately broad class.
-    if chromatic_ratio < 0.20:
+    # Neutral classes use robust brightness/lightness statistics, not a single
+    # bright reflection or dark tyre pixel. Grey and silver intentionally share a class.
+    if chromatic_ratio < 0.22:
         lightness = lab[:, :, 0][valid].astype(np.float32)
         spread = float(np.percentile(lightness, 85) - np.percentile(lightness, 15))
-        if median_value < 68 and median_lightness < 95:
+        if median_value < 72 and median_lightness < 100:
             name = "black"
-        elif median_value > 188 and median_lightness > 178:
+        elif median_value > 185 and median_lightness > 175:
             name = "white"
         else:
             name = "silver / gray"
-        consistency = max(0.0, 1.0 - min(1.0, spread / 110.0))
-        confidence = min(0.91, 0.58 + 0.20 * consistency + 0.10 * min(1.0, pixel_count / 500.0))
+        consistency = max(0.0, 1.0 - min(1.0, spread / 105.0))
+        sample_quality = min(1.0, pixel_count / 450.0)
+        confidence = 0.54 + 0.22 * consistency + 0.10 * sample_quality
+        if not has_mask:
+            confidence = min(confidence, 0.70)
         return {
             "colour": name,
             "secondary_colour": "unknown",
-            "colour_confidence": round(confidence, 3),
+            "colour_confidence": round(float(np.clip(confidence, 0.45, 0.88)), 3),
             "colour_detail": (
-                f"Segmentation-filtered neutral paint; {pixel_count} body pixels; "
-                f"median brightness {median_value:.0f}/255"
+                f"{'Masked' if has_mask else 'Unmasked fallback'} neutral body estimate; "
+                f"{pixel_count} usable pixels; median brightness {median_value:.0f}/255"
             ),
         }
 
-    # Aggregate hue into full colour families. This is more stable than choosing
-    # the single most populated hue bin, which can flip labels under reflections.
+    # Bound saturation weights so one vivid reflection or stray pixel cannot
+    # overwhelm the rest of the body-panel colour distribution.
     h = hue[chromatic]
     s = saturation[chromatic].astype(np.float32)
+    weights = np.clip(s, 55.0, 190.0)
     families = {
         "red": ((h < 10) | (h >= 170)),
         "orange": ((h >= 10) & (h < 22)),
@@ -97,10 +101,9 @@ def colour_profile(crop: np.ndarray, mask: np.ndarray | None = None) -> dict:
         "blue": ((h >= 85) & (h < 130)),
         "purple": ((h >= 130) & (h < 170)),
     }
-    # Saturation weighting reduces the influence of weakly coloured reflections.
     family_weights = {
-        name: float(s[mask_for_family].sum())
-        for name, mask_for_family in families.items()
+        name: float(weights[family_mask].sum())
+        for name, family_mask in families.items()
     }
     total_weight = sum(family_weights.values())
     if total_weight <= 1e-6:
@@ -111,23 +114,39 @@ def colour_profile(crop: np.ndarray, mask: np.ndarray | None = None) -> dict:
     primary_share = primary_weight / total_weight
     secondary, secondary_weight = ranked[1]
     secondary_share = secondary_weight / total_weight
-    if secondary_share < 0.20 or secondary_weight < primary_weight * 0.30:
+    margin = primary_share - secondary_share
+
+    # If no hue family clearly dominates, report unknown rather than inventing a colour.
+    if primary_share < 0.32:
+        return {
+            "colour": "unknown",
+            "secondary_colour": "unknown",
+            "colour_confidence": 0.0,
+            "colour_detail": (
+                f"Ambiguous mixed/reflected colour; strongest family {primary} "
+                f"accounts for only {primary_share:.0%} of chromatic body pixels"
+            ),
+        }
+
+    if secondary_share < 0.20 or secondary_share < primary_share * 0.35:
         secondary = "unknown"
 
-    # Confidence rewards agreement across a whole hue family and adequate sample
-    # size, while penalising mixed-colour/ambiguous crops.
-    separation = max(0.0, primary_share - (secondary_weight / total_weight))
-    sample_quality = min(1.0, chromatic_count / 250.0)
-    confidence = 0.48 + 0.34 * primary_share + 0.12 * separation + 0.05 * sample_quality
-    confidence = float(np.clip(confidence, 0.48, 0.93))
+    sample_quality = min(1.0, chromatic_count / 300.0)
+    confidence = 0.42 + 0.34 * primary_share + 0.16 * max(0.0, margin) + 0.08 * sample_quality
+    if margin < 0.08:
+        confidence = min(confidence, 0.62)
+    if not has_mask:
+        confidence = min(confidence, 0.68)
+    confidence = float(np.clip(confidence, 0.42, 0.88))
 
     return {
         "colour": primary,
         "secondary_colour": secondary,
         "colour_confidence": round(confidence, 3),
         "colour_detail": (
-            f"Segmentation-filtered multi-family hue estimate; {pixel_count} body pixels; "
-            f"{primary} share {primary_share:.0%}; chromatic pixels {chromatic_count}"
+            f"{'Masked' if has_mask else 'Unmasked fallback'} body hue estimate; "
+            f"{pixel_count} usable pixels; {primary} share {primary_share:.0%}; "
+            f"chromatic pixels {chromatic_count}"
         ),
     }
 
