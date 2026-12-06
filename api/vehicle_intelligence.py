@@ -205,8 +205,34 @@ def appearance_descriptor(crop: np.ndarray) -> np.ndarray | None:
         hsv=cv2.cvtColor(resized,cv2.COLOR_BGR2HSV)
         hist=cv2.calcHist([hsv],[0,1,2],None,[16,4,3],[0,180,0,256,0,256]).flatten().astype(np.float32)
         hist/=np.linalg.norm(hist)+1e-8
-        gray=cv2.cvtColor(resized,cv2.COLOR_BGR2GRAY)
-        hog=cv2.HOGDescriptor((96,64),(16,16),(8,8),(8,8),9).compute(gray).flatten().astype(np.float32)
+        gray=cv2.cvtColor(resized,cv2.COLOR_BGR2GRAY).astype(np.float32)
+        # OpenCV wheels without the objdetect module do not expose HOGDescriptor.
+        # Keep the same 8x8-cell / 9-bin / 2x2-cell-block HOG layout using
+        # Sobel gradients so the fallback remains available instead of raising 500.
+        if hasattr(cv2, "HOGDescriptor"):
+            hog=cv2.HOGDescriptor((96,64),(16,16),(8,8),(8,8),9).compute(gray.astype(np.uint8)).flatten().astype(np.float32)
+        else:
+            gx=cv2.Sobel(gray,cv2.CV_32F,1,0,ksize=3)
+            gy=cv2.Sobel(gray,cv2.CV_32F,0,1,ksize=3)
+            magnitude, angle=cv2.cartToPolar(gx,gy,angleInDegrees=True)
+            angle=np.mod(angle,180.0)
+            cell_hist=np.zeros((8,12,9),dtype=np.float32)
+            bin_pos=angle*(9.0/180.0)
+            lower=np.floor(bin_pos).astype(np.int32)%9
+            upper=(lower+1)%9
+            upper_weight=bin_pos-np.floor(bin_pos)
+            yy,xx=np.indices(gray.shape)
+            cell_y=yy//8
+            cell_x=xx//8
+            np.add.at(cell_hist,(cell_y,cell_x,lower),magnitude*(1.0-upper_weight))
+            np.add.at(cell_hist,(cell_y,cell_x,upper),magnitude*upper_weight)
+            blocks=[]
+            for by in range(7):
+                for bx in range(11):
+                    block=cell_hist[by:by+2,bx:bx+2,:].reshape(-1)
+                    block=block/(np.linalg.norm(block)+1e-6)
+                    blocks.append(block)
+            hog=np.concatenate(blocks).astype(np.float32)
         hog/=np.linalg.norm(hog)+1e-8
         vec=np.concatenate([hist*.65,hog*.75]).astype(np.float32)
         return vec/(np.linalg.norm(vec)+1e-8)
